@@ -58,6 +58,16 @@ services:
     depends_on:
       - server
 
+  cloudflared:
+    container_name: cloudflared
+    image: cloudflare/cloudflared:2025.1.0
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    environment:
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+    depends_on:
+      - proxy
+
 
 volumes:
   mysql_data:
