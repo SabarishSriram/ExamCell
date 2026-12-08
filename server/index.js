@@ -21,6 +21,14 @@ const port = 8000;
 const JWT_SECRET =
   process.env.JWT_SECRET || "examcell-secret-key-change-in-production";
 
+// The account configured via admin_email is the primary admin and must always
+// keep the admin role. Compare case-insensitively to avoid accidental mismatches.
+function isPrimaryAdminEmail(email) {
+  const primary = process.env.admin_email;
+  if (!email || !primary) return false;
+  return email.toLowerCase() === primary.toLowerCase();
+}
+
 app.use(
   cors({
     origin: true,
@@ -139,7 +147,9 @@ app.get("/api/users", requireAuth, requireRole("admin"), async (req, res) => {
       select: { id: true, email: true, role: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     });
-    res.json(users);
+    res.json(
+      users.map((u) => ({ ...u, isPrimaryAdmin: isPrimaryAdminEmail(u.email) })),
+    );
   } catch (err) {
     console.error("GET /api/users error:", err);
     res.status(500).json({ message: "Internal server error" });
@@ -184,6 +194,12 @@ app.put("/api/users/:id", requireAuth, requireRole("admin"), async (req, res) =>
     const existing = await prisma.user.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ message: "User not found" });
 
+    if (role && role !== "admin" && isPrimaryAdminEmail(existing.email)) {
+      return res.status(400).json({
+        message: "The primary admin must always keep the admin role",
+      });
+    }
+
     const data = {};
     if (role) data.role = role;
     if (password) data.passwordHash = await bcrypt.hash(password, 12);
@@ -214,6 +230,11 @@ app.delete("/api/users/:id", requireAuth, requireRole("admin"), async (req, res)
     }
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return res.status(404).json({ message: "User not found" });
+    if (isPrimaryAdminEmail(user.email)) {
+      return res
+        .status(400)
+        .json({ message: "The primary admin account cannot be deleted" });
+    }
     await prisma.auditLog.deleteMany({ where: { userId: id } });
     await prisma.user.delete({ where: { id } });
     await logAction(req.user.userId, req.user.email, "delete_user", { email: user.email, role: user.role });

@@ -93,7 +93,7 @@ const UsersView = () => {
     setSaving(true);
     try {
       const payload = {};
-      if (editForm.role) payload.role = editForm.role;
+      if (editForm.role && !editUser.isPrimaryAdmin) payload.role = editForm.role;
       if (editForm.password) payload.password = editForm.password;
       await api.put(`/users/${editUser.id}`, payload);
       toast.success(`User ${editUser.email} updated`);
@@ -169,6 +169,9 @@ const UsersView = () => {
                     {u.id === currentUser?.id && (
                       <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">(you)</span>
                     )}
+                    {u.isPrimaryAdmin && (
+                      <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-purple-500">primary</span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-xs font-bold ${ROLE_COLORS[u.role] || ""}`}>
@@ -187,7 +190,7 @@ const UsersView = () => {
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
-                      {u.id !== currentUser?.id && (
+                      {u.id !== currentUser?.id && !u.isPrimaryAdmin && (
                         <button
                           onClick={() => setDeleteUser(u)}
                           className="p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all"
@@ -265,16 +268,25 @@ const UsersView = () => {
               <p className="text-sm text-slate-500 font-medium">{editUser.email}</p>
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 block">Role</label>
-                <Select value={editForm.role} onValueChange={(v) => setEditForm((f) => ({ ...f, role: v }))}>
-                  <SelectTrigger className="rounded-xl">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="admin">Admin</SelectItem>
-                    <SelectItem value="scheduler">Scheduler</SelectItem>
-                    <SelectItem value="squad">Squad</SelectItem>
-                  </SelectContent>
-                </Select>
+                {editUser.isPrimaryAdmin ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    <Badge variant="outline" className={`text-xs font-bold ${ROLE_COLORS.admin}`}>
+                      admin
+                    </Badge>
+                    <span className="text-xs font-medium text-slate-500">Primary admin — role is locked</span>
+                  </div>
+                ) : (
+                  <Select value={editForm.role} onValueChange={(v) => setEditForm((f) => ({ ...f, role: v }))}>
+                    <SelectTrigger className="rounded-xl">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="admin">Admin</SelectItem>
+                      <SelectItem value="scheduler">Scheduler</SelectItem>
+                      <SelectItem value="squad">Squad</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 block">

@@ -13,7 +13,12 @@ async function main() {
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
-    console.log(`Admin user already exists: ${email}`);
+    if (existing.role !== "admin") {
+      await prisma.user.update({ where: { email }, data: { role: "admin" } });
+      console.log(`Admin role restored: ${email}`);
+    } else {
+      console.log(`Admin user already exists: ${email}`);
+    }
     return;
   }
 
