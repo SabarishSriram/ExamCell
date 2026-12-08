@@ -1,0 +1,91 @@
+name: Deploy to college server
+
+# Runs every time a commit lands on main, plus a manual "Run workflow" button.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never let two deploys run at the same time on the same server.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # This job runs ON the college server via a self-hosted GitHub Actions runner.
+    # See the setup notes in the repo chat: the runner must be registered and
+    # running as a user that can run `docker` and can write to DEPLOY_PATH.
+    runs-on: self-hosted
+    timeout-minutes: 30
+
+    env:
+      # Absolute path to the git clone of this repo on the server.
+      # Set it once in: repo Settings -> Secrets and variables -> Actions -> Variables.
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+
+    steps:
+      - name: Pull latest main and redeploy containers
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DEPLOY_PATH:-}" ]; then
+            echo "::error::DEPLOY_PATH repository variable is not set."
+            echo "Add it under Settings -> Secrets and variables -> Actions -> Variables"
+            exit 1
+          fi
+
+          cd "$DEPLOY_PATH"
+
+          if [ ! -f docker-compose-prod.yml ]; then
+            echo "::error::docker-compose-prod.yml not found in $DEPLOY_PATH"
+            exit 1
+          fi
+
+          echo "Fetching origin..."
+          git fetch --prune origin
+
+          echo "Resetting working tree to origin/main..."
+          # -f discards local edits to tracked files; untracked files (.env) are kept.
+          git checkout -f -B main origin/main
+
+          echo "Deploying commit: $(git log -1 --oneline)"
+
+          # Support both Docker Compose v2 (`docker compose`) and the old v1 binary.
+          if docker compose version >/dev/null 2>&1; then
+            DC=(docker compose)
+          else
+            DC=(docker-compose)
+          fi
+
+          echo "Building and starting containers..."
+          "${DC[@]}" -f docker-compose-prod.yml up -d --build --remove-orphans
+
+          echo "Waiting for containers to start..."
+          for i in $(seq 1 40); do
+            ok=true
+            for name in server-container client-container proxy; do
+              [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || true)" = "true" ] || ok=false
+            done
+            $ok && break
+            sleep 3
+          done
+
+          "${DC[@]}" -f docker-compose-prod.yml ps
+
+          echo "Checking container state..."
+          for name in server-container client-container proxy; do
+            running=$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || echo "missing")
+            if [ "$running" != "true" ]; then
+              echo "::error::Container $name is not running (state: $running)"
+              "${DC[@]}" -f docker-compose-prod.yml logs --tail=80 "$name" || true
+              exit 1
+            fi
+            echo "$name: running"
+          done
+
+          echo "Deploy finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
